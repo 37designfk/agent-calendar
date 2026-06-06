@@ -256,7 +256,7 @@ export default function App() {
   }
 
   return (
-    <>
+    <div id="app">
       <style dangerouslySetInnerHTML={{ __html: styles }} />
       <div className="header">
         <h1>Agent Calendar</h1>
@@ -335,6 +335,6 @@ export default function App() {
           api={API}
         />
       )}
-    </>
+    </div>
   );
 }

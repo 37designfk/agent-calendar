@@ -1,0 +1,10 @@
+node_modules
+dist
+.env
+data
+logs
+.astro
+.git
+*.db
+*.db-shm
+*.db-wal

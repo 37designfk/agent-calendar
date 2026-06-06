@@ -48,7 +48,7 @@ router.post('/', (req, res) => {
   const db = getDb();
   const {
     client_id, title, description, type,
-    prompt, server,
+    prompt, runner, runner_path, server,
     webhook_url, webhook_method, webhook_secret, webhook_body,
     cron_expr, timezone, repeat_type, start_at,
     require_approval, enabled,
@@ -62,14 +62,14 @@ router.post('/', (req, res) => {
   db.prepare(`
     INSERT INTO calendar_events
       (id, client_id, title, description, type,
-       prompt, server,
+       prompt, runner, runner_path, server,
        webhook_url, webhook_method, webhook_secret, webhook_body,
        cron_expr, timezone, repeat_type, start_at,
        require_approval, enabled)
-    VALUES (?,?,?,?,?, ?,?, ?,?,?,?, ?,?,?,?, ?,?)
+    VALUES (?,?,?,?,?, ?,?,?,?, ?,?,?,?, ?,?,?,?, ?,?)
   `).run(
     id, client_id, title, description ?? null, type,
-    prompt ?? null, server ?? '1',
+    prompt ?? null, runner ?? 'claude', runner_path ?? null, server ?? '1',
     webhook_url ?? null, webhook_method ?? 'POST', webhook_secret ?? null, webhook_body ?? null,
     cron_expr ?? '0 9 * * 1-5', timezone ?? 'Asia/Tokyo', repeat_type ?? 'cron', start_at ?? null,
     require_approval ? 1 : 0, enabled !== false ? 1 : 0
@@ -87,6 +87,7 @@ router.patch('/:id', (req, res) => {
 
   const allowed = [
     'title', 'description', 'type', 'prompt', 'server',
+    'runner', 'runner_path',
     'webhook_url', 'webhook_method', 'webhook_secret', 'webhook_body',
     'cron_expr', 'timezone', 'repeat_type', 'start_at',
     'require_approval', 'enabled', 'client_id',
@@ -164,6 +165,8 @@ function toFullCalendarEvent(e) {
       client_name: e.client_name,
       client_id: e.client_id,
       prompt: e.prompt,
+      runner: e.runner,
+      runner_path: e.runner_path,
       webhook_url: e.webhook_url,
       require_approval: e.require_approval === 1,
       server: e.server,

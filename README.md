@@ -1,15 +1,18 @@
 # Agent Calendar
 
-Calendar-based automation scheduler. Schedule `claude -p` prompts and webhooks visually with a FullCalendar UI, executed by node-cron.
+Calendar-based automation scheduler. Schedule AI CLI prompts and webhooks visually with a FullCalendar UI, executed by node-cron. Supports Claude, Codex, Gemini, Grok, and custom CLIs.
+
+![Agent Calendar](docs/screenshot.png)
 
 ## Features
 
 - FullCalendar week/month/list view with dark theme
-- Schedule `claude -p` prompts using cron expressions
+- Multi-AI CLI support: Claude, Codex, Gemini, Grok, and custom CLIs
+- Schedule AI prompts using cron expressions
 - Schedule webhook calls (POST/GET/PUT) with Bearer auth support
 - Variable interpolation in prompts: `{{date}}`, `{{week}}`, `{{time}}`, `{{title}}`
 - Prompt preview before saving
-- Multi-server execution (servers 1-4 for distributed `claude -p` workloads)
+- Multi-server execution (servers 1-4 for distributed workloads)
 - Client/project-based calendar separation with color coding
 - Execution log panel with stdout, stderr, duration, and cost tracking
 - LINE Notify integration for success/failure alerts

@@ -18,7 +18,7 @@ app.use('/api/clients', clientsRouter);
 app.use('/api/trigger', triggerRouter);
 
 app.get('/api/health', (req, res) => {
-  res.json({ ok: true, uptime: process.uptime(), name: 'claude-calendar' });
+  res.json({ ok: true, uptime: process.uptime(), name: 'agent-calendar' });
 });
 
 app.listen(PORT, () => {
