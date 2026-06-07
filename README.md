@@ -55,11 +55,14 @@ Copy `.env.example` to `.env` and set the following variables:
 | `API_PORT` | No | Express API port (default: 4001) |
 | `DB_PATH` | No | SQLite file path (default: `./data/agent-calendar.db`) |
 | `ALLOWED_ORIGIN` | No | CORS origin for API (default: `http://localhost:4000`) |
-| `CLAUDE_PATH_1` | No | Path to `claude` binary for server 1 (default: `claude`) |
-| `CLAUDE_PATH_2` | No | Path to `claude` binary for server 2 |
-| `CLAUDE_PATH_3` | No | Path to `claude` binary for server 3 |
-| `CLAUDE_PATH_4` | No | Path to `claude` binary for server 4 |
+| `CLAUDE_PATH_1`..`CLAUDE_PATH_4` | No | Path to `claude` binary per server (default: `claude`) |
+| `CODEX_PATH_1`..`CODEX_PATH_4` | No | Path to `codex` binary per server (default: `codex`) |
+| `GEMINI_PATH_1`..`GEMINI_PATH_4` | No | Path to `gemini` binary per server (default: `gemini`) |
+| `GROK_PATH_1`..`GROK_PATH_4` | No | Path to `grok` binary per server (default: `grok`) |
 | `LINE_NOTIFY_TOKEN` | No | LINE Notify token for success/failure alerts |
+| `API_SECRET` | No | If set, all API requests require `Authorization: Bearer <API_SECRET>` (except `/api/health` and incoming webhook triggers). Set this when exposing the API beyond localhost. Note: the bundled UI does not send this header — keep the UI on a trusted network or behind a reverse proxy that injects it |
+| `AGENT_CALENDAR_API_SECRET` | No | Same secret, set on the MCP server process so MCP tools can authenticate |
+| `ALLOW_PRIVATE_WEBHOOKS` | No | Outbound webhooks to private IPs (localhost, 10.x, 192.168.x, etc.) are blocked by default as SSRF protection. Set to `1` to allow (e.g. calling a local n8n) |
 
 ## Usage
 

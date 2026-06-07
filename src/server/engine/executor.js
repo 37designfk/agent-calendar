@@ -1,8 +1,110 @@
 import { spawn } from 'child_process';
+import { lookup } from 'dns/promises';
+import net from 'net';
 import { getDb } from '../db/index.js';
 import { v4 as uuidv4 } from 'uuid';
 import { expandVariables } from './variables.js';
 import { sendLineNotification } from '../notifications/line.js';
+
+// custom runner のパス検証: 絶対パス + 安全な文字のみ (コマンドインジェクション防止)
+const RUNNER_PATH_RE = /^\/[\w./-]+$/;
+
+export function validateRunnerPath(runnerPath) {
+  if (!runnerPath) {
+    throw new Error('custom runner requires runner_path');
+  }
+  if (runnerPath.includes('..') || !RUNNER_PATH_RE.test(runnerPath)) {
+    throw new Error(`invalid runner_path: must be an absolute path with [A-Za-z0-9_./-] only`);
+  }
+  return runnerPath;
+}
+
+// SSRF対策: webhook先がプライベートIPに解決される場合は拒否
+// ローカルのn8n等を呼びたい場合は ALLOW_PRIVATE_WEBHOOKS=1 で明示的に許可
+function isPrivateIp(ip) {
+  if (net.isIPv6(ip)) {
+    const lower = ip.toLowerCase();
+    if (lower === '::1' || lower === '::') return true;
+    if (lower.startsWith('fc') || lower.startsWith('fd') || lower.startsWith('fe80')) return true;
+    if (lower.startsWith('::ffff:')) return isPrivateIp(lower.slice(7));
+    return false;
+  }
+  const o = ip.split('.').map(Number);
+  if (o.length !== 4 || o.some(n => Number.isNaN(n))) return true;
+  if (o[0] === 0 || o[0] === 10 || o[0] === 127) return true;
+  if (o[0] === 172 && o[1] >= 16 && o[1] <= 31) return true;
+  if (o[0] === 192 && o[1] === 168) return true;
+  if (o[0] === 169 && o[1] === 254) return true;
+  return false;
+}
+
+async function assertSafeWebhookUrl(rawUrl) {
+  let url;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    throw new Error(`invalid webhook URL: ${rawUrl}`);
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new Error(`unsupported webhook protocol: ${url.protocol}`);
+  }
+  if (process.env.ALLOW_PRIVATE_WEBHOOKS === '1') return;
+
+  const host = url.hostname;
+  if (host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) {
+    throw new Error(`webhook to private host blocked: ${host} (set ALLOW_PRIVATE_WEBHOOKS=1 to allow)`);
+  }
+  const addrs = net.isIP(host)
+    ? [{ address: host }]
+    : await lookup(host, { all: true });
+  for (const a of addrs) {
+    if (isPrivateIp(a.address)) {
+      throw new Error(`webhook resolves to private IP ${a.address}, blocked (set ALLOW_PRIVATE_WEBHOOKS=1 to allow)`);
+    }
+  }
+}
+
+// 各AI CLIの引数構造とトークン解析定義
+const RUNNERS = {
+  claude: {
+    cmd: (server) => process.env[`CLAUDE_PATH_${server}`] || 'claude',
+    args: (prompt) => ['-p', prompt],
+    env: { CLAUDE_NO_COLOR: '1' },
+    parseTokens: (stdout) => ({
+      tokenInput:  parseInt(stdout.match(/input_tokens[:\s]+(\d+)/)?.[1], 10) || null,
+      tokenOutput: parseInt(stdout.match(/output_tokens[:\s]+(\d+)/)?.[1], 10) || null,
+      costUsd:     parseFloat(stdout.match(/cost[:\s]+\$?([\d.]+)/)?.[1]) || null,
+    }),
+  },
+  codex: {
+    cmd: (server) => process.env[`CODEX_PATH_${server}`] || 'codex',
+    args: (prompt) => ['--quiet', prompt],
+    env: {},
+    parseTokens: () => ({ tokenInput: null, tokenOutput: null, costUsd: null }),
+  },
+  gemini: {
+    cmd: (server) => process.env[`GEMINI_PATH_${server}`] || 'gemini',
+    args: (prompt) => ['-p', prompt],
+    env: { GEMINI_NO_COLOR: '1' },
+    parseTokens: (stdout) => ({
+      tokenInput:  parseInt(stdout.match(/promptTokenCount[:\s]+(\d+)/)?.[1], 10) || null,
+      tokenOutput: parseInt(stdout.match(/candidatesTokenCount[:\s]+(\d+)/)?.[1], 10) || null,
+      costUsd: null,
+    }),
+  },
+  grok: {
+    cmd: (server) => process.env[`GROK_PATH_${server}`] || 'grok',
+    args: (prompt) => ['--prompt', prompt],
+    env: {},
+    parseTokens: () => ({ tokenInput: null, tokenOutput: null, costUsd: null }),
+  },
+  custom: {
+    cmd: (server, run) => validateRunnerPath(run.runner_path),
+    args: (prompt) => [prompt],
+    env: {},
+    parseTokens: () => ({ tokenInput: null, tokenOutput: null, costUsd: null }),
+  },
+};
 
 export async function executeRun(run) {
   const db = getDb();
@@ -21,13 +123,14 @@ export async function executeRun(run) {
 
   const startTime = Date.now();
   const logId = uuidv4();
+  const label = `${run.title} [${run.runner || run.type}]`;
 
-  console.log(`[executor] starting run ${run.id}: ${run.title} (${run.type})`);
+  console.log(`[executor] starting run ${run.id}: ${label}`);
 
   try {
     let result;
-    if (run.type === 'claude') {
-      result = await executeClaudeRun(run);
+    if (run.type === 'ai') {
+      result = await executeAiRun(run);
     } else if (run.type === 'webhook') {
       result = await executeWebhookRun(run);
     } else {
@@ -49,8 +152,8 @@ export async function executeRun(run) {
     if (process.env.LINE_NOTIFY_TOKEN) {
       await sendLineNotification(
         success
-          ? `[cal-webhook] 完了: ${run.title} (${(duration/1000).toFixed(1)}s)`
-          : `[cal-webhook] 失敗: ${run.title}\n${result.stderr?.slice(0, 200) || ''}`,
+          ? `[Agent Calendar] 完了: ${label} (${(duration/1000).toFixed(1)}s)`
+          : `[Agent Calendar] 失敗: ${label}\n${result.stderr?.slice(0, 200) || ''}`,
         success
       );
     }
@@ -66,27 +169,28 @@ export async function executeRun(run) {
     db.prepare(`UPDATE scheduled_runs SET status = 'failed' WHERE id = ?`).run(run.id);
 
     if (process.env.LINE_NOTIFY_TOKEN) {
-      await sendLineNotification(`[cal-webhook] エラー: ${run.title}\n${err.message}`, false);
+      await sendLineNotification(`[Agent Calendar] エラー: ${label}\n${err.message}`, false);
     }
 
     console.error(`[executor] run ${run.id} error:`, err);
   }
 }
 
-async function executeClaudeRun(run) {
+async function executeAiRun(run) {
   const prompt = expandVariables(run.prompt || '', run);
-
-  // セキュリティ: プロンプトは内部テンプレートから展開したもののみ
-  // 外部Webhook payloadを直接プロンプトに入れない
+  const runnerKey = run.runner || 'claude';
+  const def = RUNNERS[runnerKey];
+  if (!def) {
+    throw new Error(`unknown runner: ${runnerKey}`);
+  }
 
   return new Promise((resolve, reject) => {
     const timeout = (run.timeout_seconds || 300) * 1000;
+    const cmd = def.cmd(run.server || '1', run);
+    const args = def.args(prompt);
 
-    // サーバー別の claude パス設定
-    const claudePath = process.env[`CLAUDE_PATH_${run.server}`] || 'claude';
-
-    const proc = spawn(claudePath, ['-p', prompt], {
-      env: { ...process.env, CLAUDE_NO_COLOR: '1' },
+    const proc = spawn(cmd, args, {
+      env: { ...process.env, ...def.env },
       timeout,
     });
 
@@ -97,19 +201,8 @@ async function executeClaudeRun(run) {
     proc.stderr.on('data', d => { stderr += d.toString(); });
 
     proc.on('close', exitCode => {
-      // claude -p の usage 情報をパース
-      const tokenMatch = stdout.match(/input_tokens[:\s]+(\d+)/);
-      const outputMatch = stdout.match(/output_tokens[:\s]+(\d+)/);
-      const costMatch = stdout.match(/cost[:\s]+\$?([\d.]+)/);
-
-      resolve({
-        stdout,
-        stderr,
-        exitCode: exitCode ?? 0,
-        tokenInput: tokenMatch ? parseInt(tokenMatch[1]) : null,
-        tokenOutput: outputMatch ? parseInt(outputMatch[1]) : null,
-        costUsd: costMatch ? parseFloat(costMatch[1]) : null,
-      });
+      const tokens = def.parseTokens(stdout, stderr);
+      resolve({ stdout, stderr, exitCode: exitCode ?? 0, ...tokens });
     });
 
     proc.on('error', reject);
@@ -117,17 +210,16 @@ async function executeClaudeRun(run) {
 }
 
 async function executeWebhookRun(run) {
+  await assertSafeWebhookUrl(run.webhook_url);
   const body = run.webhook_body ? expandVariables(run.webhook_body, run) : '{}';
 
   const headers = {
     'Content-Type': 'application/json',
-    'User-Agent': 'cal-webhook/0.1',
+    'User-Agent': 'agent-calendar/0.1',
   };
   if (run.webhook_secret) {
     headers['Authorization'] = `Bearer ${run.webhook_secret}`;
   }
-
-  const startTime = Date.now();
 
   try {
     const res = await fetch(run.webhook_url, {
@@ -137,19 +229,15 @@ async function executeWebhookRun(run) {
       signal: AbortSignal.timeout((run.timeout_seconds || 30) * 1000),
     });
 
-    const text = await res.text();
-    const duration = Date.now() - startTime;
-
     return {
-      stdout: text,
+      stdout: await res.text(),
       stderr: '',
       exitCode: res.ok ? 0 : 1,
+      tokenInput: null,
+      tokenOutput: null,
+      costUsd: null,
     };
   } catch (err) {
-    return {
-      stdout: '',
-      stderr: err.message,
-      exitCode: 1,
-    };
+    return { stdout: '', stderr: err.message, exitCode: 1, tokenInput: null, tokenOutput: null, costUsd: null };
   }
 }

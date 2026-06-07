@@ -26,7 +26,12 @@ export function getDb() {
     "ALTER TABLE calendar_events ADD COLUMN runner_path TEXT",
   ];
   for (const sql of migrations) {
-    try { _db.prepare(sql).run(); } catch (_) { /* already exists */ }
+    try {
+      _db.prepare(sql).run();
+    } catch (err) {
+      // カラム既存エラーのみ無視、それ以外は起動失敗として表面化させる
+      if (!/duplicate column name/i.test(err.message)) throw err;
+    }
   }
 
   return _db;

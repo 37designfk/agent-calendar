@@ -10,8 +10,12 @@ const router = Router();
 router.post('/:secret', async (req, res) => {
   const db = getDb();
 
+  // カラムを明示指定 (wt.* + ce.* だと id / created_at が衝突して上書きされる)
   const trigger = db.prepare(`
-    SELECT wt.*, ce.*
+    SELECT wt.event_id,
+           ce.title, ce.type, ce.prompt, ce.runner, ce.runner_path,
+           ce.webhook_url, ce.webhook_method, ce.webhook_secret, ce.webhook_body,
+           ce.server, ce.require_approval, ce.timezone, ce.client_id
     FROM webhook_triggers wt
     JOIN calendar_events ce ON wt.event_id = ce.id
     WHERE wt.secret = ? AND ce.enabled = 1

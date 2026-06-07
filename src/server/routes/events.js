@@ -4,6 +4,29 @@ import { v4 as uuidv4 } from 'uuid';
 
 const router = Router();
 
+const ALLOWED_RUNNERS = ['claude', 'codex', 'gemini', 'grok', 'custom'];
+const ALLOWED_TYPES = ['ai', 'webhook'];
+const RUNNER_PATH_RE = /^\/[\w./-]+$/;
+
+// runner / runner_path / type の入力検証 (不正値は executor まで届かせない)
+function validateEventInput(body) {
+  if (body.type !== undefined && !ALLOWED_TYPES.includes(body.type)) {
+    return `type must be one of: ${ALLOWED_TYPES.join(', ')}`;
+  }
+  if (body.runner !== undefined && !ALLOWED_RUNNERS.includes(body.runner)) {
+    return `runner must be one of: ${ALLOWED_RUNNERS.join(', ')}`;
+  }
+  if (body.runner_path !== undefined && body.runner_path !== null && body.runner_path !== '') {
+    if (body.runner_path.includes('..') || !RUNNER_PATH_RE.test(body.runner_path)) {
+      return 'runner_path must be an absolute path with [A-Za-z0-9_./-] only';
+    }
+  }
+  if (body.runner === 'custom' && !body.runner_path) {
+    return 'runner_path is required when runner is custom';
+  }
+  return null;
+}
+
 // イベント一覧 (FullCalendar feed形式も兼ねる)
 router.get('/', (req, res) => {
   const db = getDb();
@@ -58,6 +81,11 @@ router.post('/', (req, res) => {
     return res.status(400).json({ error: 'title, type, client_id are required' });
   }
 
+  const validationError = validateEventInput(req.body);
+  if (validationError) {
+    return res.status(400).json({ error: validationError });
+  }
+
   const id = uuidv4();
   db.prepare(`
     INSERT INTO calendar_events
@@ -84,6 +112,11 @@ router.patch('/:id', (req, res) => {
   const db = getDb();
   const event = db.prepare('SELECT * FROM calendar_events WHERE id = ?').get(req.params.id);
   if (!event) return res.status(404).json({ error: 'not found' });
+
+  const validationError = validateEventInput(req.body);
+  if (validationError) {
+    return res.status(400).json({ error: validationError });
+  }
 
   const allowed = [
     'title', 'description', 'type', 'prompt', 'server',
@@ -138,9 +171,9 @@ router.post('/:id/run', async (req, res) => {
   `).run(runId, event.id, scheduledAt);
 
   const run = db.prepare(`
-    SELECT sr.*, ce.title, ce.type, ce.prompt, ce.webhook_url,
-           ce.webhook_method, ce.webhook_secret, ce.webhook_body,
-           ce.server, ce.require_approval
+    SELECT sr.*, ce.title, ce.type, ce.prompt, ce.runner, ce.runner_path,
+           ce.webhook_url, ce.webhook_method, ce.webhook_secret, ce.webhook_body,
+           ce.server, ce.require_approval, ce.timezone, ce.client_id
     FROM scheduled_runs sr
     JOIN calendar_events ce ON sr.event_id = ce.id
     WHERE sr.id = ?

@@ -72,7 +72,8 @@ function nextOccurrenceInWindow(cronExpr, windowStart, windowEnd, timezone) {
     if (!matchCronField(dow, localDow, 0, 6)) return null;
 
     return windowStart; // ウィンドウ開始時刻を使う
-  } catch {
+  } catch (err) {
+    console.warn(`[expander] cron evaluation failed for "${cronExpr}" (tz: ${timezone}):`, err.message);
     return null;
   }
 }
@@ -80,22 +81,33 @@ function nextOccurrenceInWindow(cronExpr, windowStart, windowEnd, timezone) {
 function matchCronField(field, value, min, max) {
   if (field === '*') return true;
 
-  // ステップ値 */n
-  if (field.startsWith('*/')) {
-    const step = parseInt(field.slice(2));
-    return (value - min) % step === 0;
-  }
-
-  // リスト 1,2,3
+  // リスト 1,2,3 (各要素を再帰評価、ステップ・範囲も混在可)
   if (field.includes(',')) {
     return field.split(',').some(f => matchCronField(f.trim(), value, min, max));
   }
 
+  // ステップ値 */n または a-b/n
+  const stepMatch = field.match(/^(\*|\d+-\d+)\/(\d+)$/);
+  if (stepMatch) {
+    const step = parseInt(stepMatch[2], 10);
+    if (!Number.isInteger(step) || step <= 0) return false; // */0 は不正
+    let lo = min;
+    let hi = max;
+    if (stepMatch[1] !== '*') {
+      const range = stepMatch[1].split('-').map(n => parseInt(n, 10));
+      if (range.some(Number.isNaN)) return false;
+      [lo, hi] = range;
+    }
+    return value >= lo && value <= hi && (value - lo) % step === 0;
+  }
+
   // 範囲 1-5
   if (field.includes('-')) {
-    const [lo, hi] = field.split('-').map(Number);
+    const [lo, hi] = field.split('-').map(n => parseInt(n, 10));
+    if (Number.isNaN(lo) || Number.isNaN(hi)) return false;
     return value >= lo && value <= hi;
   }
 
-  return parseInt(field) === value;
+  const num = parseInt(field, 10);
+  return !Number.isNaN(num) && num === value;
 }

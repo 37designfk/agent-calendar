@@ -16,10 +16,13 @@ CREATE TABLE IF NOT EXISTS calendar_events (
   client_id   TEXT NOT NULL REFERENCES clients(id),
   title       TEXT NOT NULL,
   description TEXT,                  -- UI表示用メモ
-  type        TEXT NOT NULL CHECK (type IN ('claude', 'webhook')),
+  type        TEXT NOT NULL CHECK (type IN ('ai', 'webhook')),
 
-  -- claude -p 設定
+  -- AI CLI 設定
   prompt      TEXT,                  -- {{date}} {{week}} 等の変数対応
+  runner      TEXT NOT NULL DEFAULT 'claude'
+                CHECK (runner IN ('claude','codex','gemini','grok','custom')),
+  runner_path TEXT,                  -- custom 時のコマンドパス
   server      TEXT DEFAULT '1',      -- 実行サーバー: 1/2/3/4
 
   -- webhook 設定

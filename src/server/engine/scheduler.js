@@ -47,9 +47,9 @@ async function tick() {
 
   // pending かつ scheduled_at が今から1分以内のものを実行
   const dueLogs = db.prepare(`
-    SELECT sr.*, ce.title, ce.type, ce.prompt, ce.webhook_url,
-           ce.webhook_method, ce.webhook_secret, ce.webhook_body,
-           ce.server, ce.require_approval
+    SELECT sr.*, ce.title, ce.type, ce.prompt, ce.runner, ce.runner_path,
+           ce.webhook_url, ce.webhook_method, ce.webhook_secret, ce.webhook_body,
+           ce.server, ce.require_approval, ce.timezone, ce.client_id
     FROM scheduled_runs sr
     JOIN calendar_events ce ON sr.event_id = ce.id
     WHERE sr.status = 'pending'

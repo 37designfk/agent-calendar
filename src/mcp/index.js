@@ -4,10 +4,8 @@
  * Claude Code から会話でスケジュール管理ができる
  */
 
-import { getDb } from '../server/db/index.js';
-import { v4 as uuidv4 } from 'uuid';
-
 const API_BASE = process.env.AGENT_CALENDAR_API || 'http://localhost:4001';
+const API_SECRET = process.env.AGENT_CALENDAR_API_SECRET || '';
 
 // MCP stdio protocol
 process.stdin.setEncoding('utf-8');
@@ -31,9 +29,11 @@ const TOOLS = [
       required: ['title', 'type', 'client_id'],
       properties: {
         title: { type: 'string' },
-        type: { type: 'string', enum: ['claude', 'webhook'] },
+        type: { type: 'string', enum: ['ai', 'webhook'] },
         client_id: { type: 'string' },
-        prompt: { type: 'string', description: 'claude タイプ時のプロンプト ({{date}}等の変数が使える)' },
+        prompt: { type: 'string', description: 'ai タイプ時のプロンプト ({{date}}等の変数が使える)' },
+        runner: { type: 'string', enum: ['claude', 'codex', 'gemini', 'grok', 'custom'], description: 'AI CLI の種類 (デフォルト: claude)' },
+        runner_path: { type: 'string', description: 'custom runner 時のコマンド絶対パス' },
         webhook_url: { type: 'string' },
         cron_expr: { type: 'string', description: 'cron式 例: "0 9 * * 1-5" (平日9時)' },
         server: { type: 'string', description: '実行サーバー: 1/2/3/4' },
@@ -51,6 +51,8 @@ const TOOLS = [
         id: { type: 'string' },
         title: { type: 'string' },
         prompt: { type: 'string' },
+        runner: { type: 'string', enum: ['claude', 'codex', 'gemini', 'grok', 'custom'] },
+        runner_path: { type: 'string' },
         cron_expr: { type: 'string' },
         enabled: { type: 'boolean' },
         webhook_url: { type: 'string' },
@@ -129,6 +131,7 @@ async function callApi(method, path, body = null) {
     method,
     headers: { 'Content-Type': 'application/json' },
   };
+  if (API_SECRET) opts.headers['Authorization'] = `Bearer ${API_SECRET}`;
   if (body) opts.body = JSON.stringify(body);
   const res = await fetch(`${API_BASE}${path}`, opts);
   return res.json();
@@ -137,7 +140,7 @@ async function callApi(method, path, body = null) {
 async function handleTool(name, args) {
   switch (name) {
     case 'list_events': {
-      const qs = args.client_id ? `?client_id=${args.client_id}` : '';
+      const qs = args.client_id ? `?${new URLSearchParams({ client_id: args.client_id })}` : '';
       const events = await callApi('GET', `/api/events${qs}`);
       return JSON.stringify(events, null, 2);
     }

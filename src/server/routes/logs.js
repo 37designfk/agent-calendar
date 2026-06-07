@@ -32,7 +32,7 @@ router.get('/', (req, res) => {
   }
 
   query += ' ORDER BY el.created_at DESC LIMIT ? OFFSET ?';
-  params.push(parseInt(limit), parseInt(offset));
+  params.push(Math.min(parseInt(limit, 10) || 50, 500), parseInt(offset, 10) || 0);
 
   const logs = db.prepare(query).all(...params);
   const total = db.prepare(`
@@ -63,7 +63,7 @@ router.get('/runs', (req, res) => {
   if (event_id) { query += ' AND sr.event_id = ?'; params.push(event_id); }
 
   query += ' ORDER BY sr.scheduled_at DESC LIMIT ?';
-  params.push(parseInt(limit));
+  params.push(Math.min(parseInt(limit, 10) || 100, 500));
 
   res.json(db.prepare(query).all(...params));
 });

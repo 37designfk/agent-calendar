@@ -12,6 +12,14 @@ const CRON_PRESETS = [
 
 const SERVERS = ['1', '2', '3', '4'];
 
+const AI_RUNNERS = [
+  { value: 'claude',  label: 'Claude',      color: '#f97316', hint: 'claude -p "..."' },
+  { value: 'codex',   label: 'Codex',       color: '#10b981', hint: 'codex --quiet "..."' },
+  { value: 'gemini',  label: 'Gemini',      color: '#3b82f6', hint: 'gemini -p "..."' },
+  { value: 'grok',    label: 'Grok',        color: '#8b5cf6', hint: 'grok --prompt "..."' },
+  { value: 'custom',  label: 'Custom CLI',  color: '#6b7280', hint: 'custom command' },
+];
+
 const modalStyle = {
   position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)',
   display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -35,9 +43,11 @@ export default function EventModal({ mode, eventId, initial, clients, onSave, on
 
   const [form, setForm] = useState({
     title: initial?.title || '',
-    type: initial?.type || 'claude',
+    type: initial?.type || 'ai',
     client_id: initial?.client_id || defaultClient,
     prompt: initial?.prompt || '',
+    runner: initial?.runner || 'claude',
+    runner_path: initial?.runner_path || '',
     server: initial?.server || '1',
     webhook_url: initial?.webhook_url || '',
     webhook_method: initial?.webhook_method || 'POST',
@@ -87,7 +97,7 @@ export default function EventModal({ mode, eventId, initial, clients, onSave, on
           <h2 style={{ fontSize: '15px', fontWeight: '600', color: '#e5e5e5' }}>
             {mode === 'create' ? '新規イベント' : 'イベント編集'}
           </h2>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', color: '#888', cursor: 'pointer', fontSize: '18px' }}>
+          <button type="button" onClick={onClose} style={{ background: 'none', border: 'none', color: '#888', cursor: 'pointer', fontSize: '18px' }}>
             &times;
           </button>
         </div>
@@ -101,7 +111,7 @@ export default function EventModal({ mode, eventId, initial, clients, onSave, on
           <div style={{ flex: 1 }}>
             <label style={labelStyle}>種別 *</label>
             <select style={inputStyle} value={form.type} onChange={e => set('type', e.target.value)}>
-              <option value="claude">claude -p</option>
+              <option value="ai">AI CLI</option>
               <option value="webhook">Webhook URL</option>
             </select>
           </div>
@@ -113,12 +123,39 @@ export default function EventModal({ mode, eventId, initial, clients, onSave, on
           </div>
         </div>
 
-        {form.type === 'claude' && (
+        {form.type === 'ai' && (
           <>
+            <div style={rowStyle}>
+              <label style={labelStyle}>AI エンジン</label>
+              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                {AI_RUNNERS.map(r => (
+                  <button type="button" key={r.value} onClick={() => set('runner', r.value)}
+                    title={r.hint}
+                    style={{
+                      padding: '5px 12px', borderRadius: '6px', border: '1px solid #333',
+                      background: form.runner === r.value ? r.color : '#1a1a1a',
+                      color: form.runner === r.value ? '#fff' : '#888',
+                      cursor: 'pointer', fontSize: '12px', fontWeight: '500',
+                      transition: 'all 0.15s',
+                    }}>
+                    {r.label}
+                  </button>
+                ))}
+              </div>
+              {form.runner === 'custom' && (
+                <input style={{ ...inputStyle, marginTop: '8px' }}
+                  value={form.runner_path}
+                  onChange={e => set('runner_path', e.target.value)}
+                  placeholder="/usr/local/bin/my-ai-cli" />
+              )}
+              <p style={{ fontSize: '11px', color: '#555', marginTop: '4px' }}>
+                {AI_RUNNERS.find(r => r.value === form.runner)?.hint}
+              </p>
+            </div>
             <div style={rowStyle}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
                 <label style={labelStyle}>プロンプト</label>
-                <button onClick={handlePreview} style={{ fontSize: '11px', color: '#3b82f6', background: 'none', border: 'none', cursor: 'pointer' }}>
+                <button type="button" onClick={handlePreview} style={{ fontSize: '11px', color: '#3b82f6', background: 'none', border: 'none', cursor: 'pointer' }}>
                   プレビュー
                 </button>
               </div>
@@ -134,7 +171,7 @@ export default function EventModal({ mode, eventId, initial, clients, onSave, on
               <label style={labelStyle}>実行サーバー</label>
               <div style={{ display: 'flex', gap: '6px' }}>
                 {SERVERS.map(s => (
-                  <button key={s} onClick={() => set('server', s)}
+                  <button type="button" key={s} onClick={() => set('server', s)}
                     style={{ padding: '6px 14px', background: form.server === s ? '#3b82f6' : '#222', border: '1px solid #333', borderRadius: '6px', color: form.server === s ? '#fff' : '#888', cursor: 'pointer', fontSize: '12px' }}>
                     {s}号機
                   </button>
@@ -199,24 +236,24 @@ export default function EventModal({ mode, eventId, initial, clients, onSave, on
         </div>
 
         <div style={{ display: 'flex', gap: '8px', marginTop: '20px' }}>
-          <button onClick={handleSave} disabled={loading}
+          <button type="button" onClick={handleSave} disabled={loading}
             style={{ flex: 1, padding: '8px', background: '#3b82f6', color: '#fff', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: '500' }}>
             {loading ? '保存中...' : (mode === 'create' ? '作成' : '保存')}
           </button>
 
           {mode === 'edit' && (
             <>
-              <button onClick={() => onRunNow(eventId)}
+              <button type="button" onClick={() => onRunNow(eventId)}
                 style={{ padding: '8px 12px', background: '#16a34a', color: '#fff', border: 'none', borderRadius: '6px', cursor: 'pointer', fontSize: '12px' }}>
                 今すぐ実行
               </button>
-              <button onClick={() => onDelete(eventId)}
+              <button type="button" onClick={() => onDelete(eventId)}
                 style={{ padding: '8px 12px', background: '#dc2626', color: '#fff', border: 'none', borderRadius: '6px', cursor: 'pointer', fontSize: '12px' }}>
                 削除
               </button>
             </>
           )}
-          <button onClick={onClose}
+          <button type="button" onClick={onClose}
             style={{ padding: '8px 12px', background: '#2a2a2a', color: '#888', border: '1px solid #3a3a3a', borderRadius: '6px', cursor: 'pointer', fontSize: '12px' }}>
             キャンセル
           </button>
